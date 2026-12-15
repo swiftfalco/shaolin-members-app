@@ -24,16 +24,26 @@ let authenticatedMember;
 try {
   authenticatedMember = await validateMemberToken(request);
 } catch (error) {
-  context.error("Member authentication failed:", error);
+  const message =
+    error instanceof Error ? error.message : "";
+
+  const diagnostic =
+    message.startsWith("JWT_DIAGNOSTIC:")
+      ? message.substring("JWT_DIAGNOSTIC:".length)
+      : message === "Insufficient API permissions."
+      ? "SCOPE_FAILURE"
+      : message === "Missing authenticated user ID."
+      ? "USER_ID_MISSING"
+      : "OTHER_AUTH_FAILURE";
 
   return {
     status: 401,
     jsonBody: {
       error: "Authentication failed.",
+      diagnostic,
     },
   };
 }
-
 try {
 
     const account = process.env.STORAGE_ACCOUNT;

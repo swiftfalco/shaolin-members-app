@@ -53,19 +53,14 @@ try {
   payload = result.payload;
 
 } catch (error) {
-  console.error("JWT verification failed:", {
-    code:
-      error instanceof Error && "code" in error
-        ? String(error.code)
-        : "UNKNOWN",
+  const code =
+    error instanceof Error && "code" in error
+      ? String(error.code)
+      : "UNKNOWN";
 
-    message:
-      error instanceof Error
-        ? error.message
-        : "Unknown verification error",
-  });
+  console.error("JWT verification failed:", code);
 
-  throw new Error("Authentication token verification failed.");
+  throw new Error(`JWT_DIAGNOSTIC:${code}`);
 }
 
   const scopes =
