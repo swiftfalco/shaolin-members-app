@@ -19,10 +19,22 @@ export async function getMyMemberDetails(
   context: InvocationContext
 ): Promise<HttpResponseInit> {
 
-  try {
-    // Validate the signed-in member's access token
-    const authenticatedMember =
-      await validateMemberToken(request);
+let authenticatedMember;
+
+try {
+  authenticatedMember = await validateMemberToken(request);
+} catch (error) {
+  context.error("Member authentication failed:", error);
+
+  return {
+    status: 401,
+    jsonBody: {
+      error: "Authentication failed.",
+    },
+  };
+}
+
+try {
 
     const account = process.env.STORAGE_ACCOUNT;
     const key = process.env.STORAGE_KEY;
@@ -99,16 +111,16 @@ export async function getMyMemberDetails(
       },
     };
 
-  } catch (error) {
-    context.error("Member details request failed:", error);
+} catch (error) {
+  context.error("Member details request failed:", error);
 
-    return {
-      status: 401,
-      jsonBody: {
-        error: "Authentication failed.",
-      },
-    };
-  }
+  return {
+    status: 500,
+    jsonBody: {
+      error: "Member details request failed.",
+    },
+  };
+}
 }
 
 app.http("getMyMemberDetails", {
