@@ -19,33 +19,23 @@ export async function getMyMemberDetails(
   context: InvocationContext
 ): Promise<HttpResponseInit> {
 
-let authenticatedMember;
+  // Authenticate the signed-in member.
+  let authenticatedMember;
 
-try {
-  authenticatedMember = await validateMemberToken(request);
-} catch (error) {
-  const message =
-    error instanceof Error ? error.message : "";
+  try {
+    authenticatedMember = await validateMemberToken(request);
+  } catch (error) {
+    context.warn("Member authentication failed.");
 
-  const diagnostic =
-    message.startsWith("JWT_DIAGNOSTIC:")
-      ? message.substring("JWT_DIAGNOSTIC:".length)
-      : message === "Insufficient API permissions."
-      ? "SCOPE_FAILURE"
-      : message === "Missing authenticated user ID."
-      ? "USER_ID_MISSING"
-      : "OTHER_AUTH_FAILURE";
+    return {
+      status: 401,
+      jsonBody: {
+        error: "Authentication failed.",
+      },
+    };
+  }
 
-  return {
-    status: 401,
-    jsonBody: {
-      error: "Authentication failed.",
-      diagnostic,
-    },
-  };
-}
-try {
-
+  try {
     const account = process.env.STORAGE_ACCOUNT;
     const key = process.env.STORAGE_KEY;
 
@@ -71,7 +61,7 @@ try {
       credential
     );
 
-    // Find the record belonging to the authenticated user
+    // Find the member using their verified Entra Object ID.
     const matchingMembers: any[] = [];
 
     for await (const member of client.listEntities()) {
@@ -82,6 +72,7 @@ try {
       }
     }
 
+    // No matching member record.
     if (matchingMembers.length === 0) {
       return {
         status: 404,
@@ -91,9 +82,11 @@ try {
       };
     }
 
-    // Refuse ambiguous identity mappings
+    // Prevent ambiguous member identity mappings.
     if (matchingMembers.length > 1) {
-      context.error("Duplicate EntraObjectId mapping detected.");
+      context.error(
+        "Duplicate EntraObjectId mapping detected."
+      );
 
       return {
         status: 409,
@@ -105,7 +98,7 @@ try {
 
     const member = matchingMembers[0];
 
-    // Return only the information needed by the member
+    // Return only the signed-in member's permitted details.
     return {
       status: 200,
       jsonBody: {
@@ -114,23 +107,28 @@ try {
         StreetAddress: member.StreetAddress,
         Email: member.Email,
         Mobile: member.Mobile,
-        EmergencyContactName: member.EmergencyContactName,
-        EmergencyContactPhone: member.EmergencyContactPhone,
+        EmergencyContactName:
+          member.EmergencyContactName,
+        EmergencyContactPhone:
+          member.EmergencyContactPhone,
         EmergencyContactRelationship:
           member.EmergencyContactRelationship,
       },
     };
 
-} catch (error) {
-  context.error("Member details request failed:", error);
+  } catch (error) {
+    context.error(
+      "Member details request failed:",
+      error
+    );
 
-  return {
-    status: 500,
-    jsonBody: {
-      error: "Member details request failed.",
-    },
-  };
-}
+    return {
+      status: 500,
+      jsonBody: {
+        error: "Unable to retrieve member details.",
+      },
+    };
+  }
 }
 
 app.http("getMyMemberDetails", {

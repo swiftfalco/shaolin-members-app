@@ -3,7 +3,6 @@ import { HttpRequest } from "@azure/functions";
 import {
   createRemoteJWKSet,
   jwtVerify,
-  JWTPayload,
 } from "jose";
 
 const ISSUER =
@@ -28,60 +27,33 @@ export async function validateMemberToken(
   request: HttpRequest
 ): Promise<AuthenticatedMember> {
 
-const authorization =
-  request.headers.get("x-member-access-token");
+  // Read the Microsoft Entra access token.
+  // The custom header avoids the Azure Static Web Apps
+  // Authorization header conflict.
+
+  const authorization =
+    request.headers.get("x-member-access-token");
 
   if (!authorization?.startsWith("Bearer ")) {
     throw new Error("Missing authentication token.");
   }
 
   const token = authorization.substring(7).trim();
-const tokenParts = token.split(".");
 
-let receivedAlgorithm = "INVALID_TOKEN";
-
-if (tokenParts.length === 3) {
-  try {
-    const header = JSON.parse(
-      Buffer.from(tokenParts[0], "base64url").toString("utf8")
-    );
-
-    receivedAlgorithm =
-      typeof header.alg === "string"
-        ? header.alg
-        : "MISSING_ALGORITHM";
-
-  } catch {
-    receivedAlgorithm = "INVALID_HEADER";
-  }
-}
   if (!token) {
     throw new Error("Empty authentication token.");
   }
 
-let payload: JWTPayload;
+  // Verify the token's signature, issuer,
+  // audience, expiry and signing algorithm.
 
-try {
-  const result = await jwtVerify(token, JWKS, {
+  const { payload } = await jwtVerify(token, JWKS, {
     issuer: ISSUER,
     audience: API_CLIENT_ID,
     algorithms: ["RS256"],
   });
 
-  payload = result.payload;
-
-} catch (error) {
-  const code =
-    error instanceof Error && "code" in error
-      ? String(error.code)
-      : "UNKNOWN";
-
-  console.error("JWT verification failed:", code);
-
-  throw new Error(
-  `JWT_DIAGNOSTIC:${code}:${receivedAlgorithm}`
-);
-}
+  // Verify the required API permission.
 
   const scopes =
     typeof payload.scp === "string"
@@ -91,6 +63,8 @@ try {
   if (!scopes.includes(REQUIRED_SCOPE)) {
     throw new Error("Insufficient API permissions.");
   }
+
+  // Identify the authenticated member.
 
   const userId = payload.oid;
 
