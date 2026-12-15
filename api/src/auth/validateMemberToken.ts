@@ -78,7 +78,9 @@ try {
 
   console.error("JWT verification failed:", code);
 
-  throw new Error(`JWT_DIAGNOSTIC:${code}`);
+  throw new Error(
+  `JWT_DIAGNOSTIC:${code}:${receivedAlgorithm}`
+);
 }
 
   const scopes =
