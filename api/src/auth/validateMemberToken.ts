@@ -36,7 +36,25 @@ export async function validateMemberToken(
   }
 
   const token = authorization.substring(7).trim();
+const tokenParts = token.split(".");
 
+let receivedAlgorithm = "INVALID_TOKEN";
+
+if (tokenParts.length === 3) {
+  try {
+    const header = JSON.parse(
+      Buffer.from(tokenParts[0], "base64url").toString("utf8")
+    );
+
+    receivedAlgorithm =
+      typeof header.alg === "string"
+        ? header.alg
+        : "MISSING_ALGORITHM";
+
+  } catch {
+    receivedAlgorithm = "INVALID_HEADER";
+  }
+}
   if (!token) {
     throw new Error("Empty authentication token.");
   }
