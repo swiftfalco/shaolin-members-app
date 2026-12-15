@@ -29,7 +29,7 @@ export async function getMemberProgress(
     {
       method: "GET",
       headers: {
-        Authorization: `Bearer ${tokenResponse.accessToken}`,
+        "X-Member-Access-Token": `Bearer ${tokenResponse.accessToken}`,
       },
     }
   );

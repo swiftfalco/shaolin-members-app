@@ -33,7 +33,7 @@ export async function getMembers(
     `${API_BASE}/api/getMembers`,
     {
       headers: {
-        Authorization: `Bearer ${token}`,
+        "X-Member-Access-Token": `Bearer ${token}`,
       },
     }
   );
@@ -57,7 +57,7 @@ export async function saveMemberDetails(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
+         "X-Member-Access-Token": `Bearer ${token}`,
       },
       body: JSON.stringify(member),
     }
@@ -79,7 +79,7 @@ export async function getMyMemberDetails(
     `${API_BASE}/api/getMyMemberDetails`,
     {
       headers: {
-        Authorization: `Bearer ${token}`,
+         "X-Member-Access-Token": `Bearer ${token}`,
       },
     }
   );

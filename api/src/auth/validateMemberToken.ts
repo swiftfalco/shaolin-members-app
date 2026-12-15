@@ -28,8 +28,8 @@ export async function validateMemberToken(
   request: HttpRequest
 ): Promise<AuthenticatedMember> {
 
-  const authorization =
-    request.headers.get("authorization");
+const authorization =
+  request.headers.get("x-member-access-token");
 
   if (!authorization?.startsWith("Bearer ")) {
     throw new Error("Missing authentication token.");
