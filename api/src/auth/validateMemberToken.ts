@@ -41,11 +41,32 @@ export async function validateMemberToken(
     throw new Error("Empty authentication token.");
   }
 
-  const { payload } = await jwtVerify(token, JWKS, {
+let payload: JWTPayload;
+
+try {
+  const result = await jwtVerify(token, JWKS, {
     issuer: ISSUER,
     audience: API_CLIENT_ID,
     algorithms: ["RS256"],
   });
+
+  payload = result.payload;
+
+} catch (error) {
+  console.error("JWT verification failed:", {
+    code:
+      error instanceof Error && "code" in error
+        ? String(error.code)
+        : "UNKNOWN",
+
+    message:
+      error instanceof Error
+        ? error.message
+        : "Unknown verification error",
+  });
+
+  throw new Error("Authentication token verification failed.");
+}
 
   const scopes =
     typeof payload.scp === "string"
