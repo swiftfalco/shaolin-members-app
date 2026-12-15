@@ -10,6 +10,10 @@ export default defineConfig({
       registerType: "autoUpdate",
 
       manifest: {
+
+       id: "/",
+       scope: "/",
+       start_url: "/",
         name: "SKF Members Portal",
         short_name: "SKF Members",
         description: "Shaolin Kung Fu Member Portal",
@@ -19,8 +23,7 @@ export default defineConfig({
 
         display: "standalone",
         orientation: "portrait",
-        start_url: "/",
-
+        
         icons: [
           {
             src: "/pwa-192x192.png",

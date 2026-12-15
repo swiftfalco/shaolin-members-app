@@ -18,3 +18,7 @@ export const msalConfig = {
     cacheLocation: "localStorage",
   },
 };
+
+export const memberApiScopes = [
+  "api://e64195fc-d123-4492-95ce-13909a1a20ce/MemberDetails.ReadWrite",
+];

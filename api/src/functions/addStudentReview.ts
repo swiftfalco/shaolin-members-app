@@ -258,10 +258,7 @@ if (!memberResponse) {
     `Member not found: ${body.memberId}`
   );
 }
-context.log(
-  "MEMBER RECORD",
-  memberResponse
-);
+
 const member: any = {
   ...memberResponse,
 };
@@ -335,13 +332,3 @@ context.log(
     },
   };
 }
-
-app.http(
-  "addStudentReview",
-  {
-    methods: ["POST"],
-    authLevel: "anonymous",
-    handler:
-      addStudentReview,
-  }
-);

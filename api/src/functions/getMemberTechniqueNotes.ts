@@ -10,76 +10,153 @@ import {
   AzureNamedKeyCredential,
 } from "@azure/data-tables";
 
+import {
+  validateMemberToken,
+} from "../auth/validateMemberToken";
+
 export async function getMemberTechniqueNotes(
   request: HttpRequest,
   context: InvocationContext
 ): Promise<HttpResponseInit> {
-  const memberId =
-    request.query.get("memberId");
 
-  if (!memberId) {
+  // Validate the signed-in member.
+  let authenticatedMember;
+
+  try {
+    authenticatedMember = await validateMemberToken(request);
+  } catch {
     return {
-      status: 400,
+      status: 401,
       jsonBody: {
-        error: "memberId required",
+        error: "Authentication failed.",
       },
     };
   }
 
-  const account =
-    process.env.STORAGE_ACCOUNT!;
+  try {
+    const account = process.env.STORAGE_ACCOUNT;
+    const key = process.env.STORAGE_KEY;
 
-  const key =
-    process.env.STORAGE_KEY!;
+    if (!account || !key) {
+      context.error("Storage configuration is missing.");
 
-  const credential =
-    new AzureNamedKeyCredential(
+      return {
+        status: 500,
+        jsonBody: {
+          error: "Server configuration error.",
+        },
+      };
+    }
+
+    const credential = new AzureNamedKeyCredential(
       account,
       key
     );
 
-  const client =
-    new TableClient(
-      `https://${account}.table.core.windows.net`,
+    const baseUrl =
+      `https://${account}.table.core.windows.net`;
+
+    const membersClient = new TableClient(
+      baseUrl,
+      "Members",
+      credential
+    );
+
+    const notesClient = new TableClient(
+      baseUrl,
       "MemberTechniqueNotes",
       credential
     );
 
-  const notes: any[] = [];
+    // Find the member using their verified Entra identity.
+    const matches: any[] = [];
 
-  for await (
-    const entity of client.listEntities()
-  ) {
-    const partitionKey = String(
-      (entity as any).partitionKey ??
-      (entity as any).PartitionKey
+    for await (
+      const member of membersClient.listEntities()
+    ) {
+      if (
+        member.EntraObjectId === authenticatedMember.userId
+      ) {
+        matches.push(member);
+      }
+    }
+
+    if (matches.length === 0) {
+      return {
+        status: 404,
+        jsonBody: {
+          error: "Member record not found.",
+        },
+      };
+    }
+
+    if (matches.length !== 1) {
+      context.error(
+        "Duplicate EntraObjectId mapping detected."
+      );
+
+      return {
+        status: 409,
+        jsonBody: {
+          error: "Member account configuration error.",
+        },
+      };
+    }
+
+    // Use the member ID from Azure Table Storage.
+    // Never accept a member ID from the browser.
+    const memberId = String(
+      matches[0].rowKey
     ).replace(/"/g, "");
 
-    if (
-      partitionKey === memberId
-    ) {
-      notes.push({
-        techniqueId: String(
-          (entity as any).rowKey ??
-          (entity as any).RowKey
-        ).replace(/"/g, ""),
-        notes:
-          (entity as any).Notes ?? "",
-      });
-    }
-  }
+    const notes: {
+      techniqueId: string;
+      notes: string;
+    }[] = [];
 
-  return {
-    jsonBody: notes,
-  };
+    // Retrieve only notes belonging to this member.
+    for await (
+      const entity of notesClient.listEntities()
+    ) {
+      const partitionKey = String(
+        entity.partitionKey
+      ).replace(/"/g, "");
+
+      if (partitionKey === memberId) {
+        notes.push({
+          techniqueId: String(
+            entity.rowKey
+          ).replace(/"/g, ""),
+
+          notes: String(
+            entity.Notes ?? ""
+          ),
+        });
+      }
+    }
+
+    return {
+      status: 200,
+      jsonBody: notes,
+    };
+
+  } catch (error) {
+    context.error(
+      "Failed to retrieve member technique notes:",
+      error
+    );
+
+    return {
+      status: 500,
+      jsonBody: {
+        error: "Unable to retrieve technique notes.",
+      },
+    };
+  }
 }
 
-app.http(
-  "getMemberTechniqueNotes",
-  {
-    methods: ["GET"],
-    authLevel: "anonymous",
-    handler:
-      getMemberTechniqueNotes,
-  }
-);
+app.http("getMemberTechniqueNotes", {
+  methods: ["GET"],
+  authLevel: "anonymous",
+  handler: getMemberTechniqueNotes,
+});

@@ -40,9 +40,3 @@ export async function getInstructors(
     jsonBody: instructors,
   };
 }
-
-app.http("getInstructors", {
-  methods: ["GET"],
-  authLevel: "anonymous",
-  handler: getInstructors,
-});

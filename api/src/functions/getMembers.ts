@@ -38,9 +38,3 @@ export async function getMembers(
     jsonBody: members,
   };
 }
-
-app.http("getMembers", {
-  methods: ["GET"],
-  authLevel: "anonymous",
-  handler: getMembers,
-});

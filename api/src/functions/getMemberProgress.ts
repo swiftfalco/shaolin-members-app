@@ -10,134 +10,237 @@ import {
   AzureNamedKeyCredential,
 } from "@azure/data-tables";
 
+import {
+  validateMemberToken,
+} from "../auth/validateMemberToken";
+
 export async function getMemberProgress(
   request: HttpRequest,
   context: InvocationContext
 ): Promise<HttpResponseInit> {
 
-  const memberId = request.query.get("memberId");
+  // Validate the signed-in member.
+  let authenticatedMember;
 
-  const account = process.env.STORAGE_ACCOUNT!;
-  const key = process.env.STORAGE_KEY!;
+  try {
+    authenticatedMember = await validateMemberToken(request);
+  } catch {
+    return {
+      status: 401,
+      jsonBody: {
+        error: "Authentication failed.",
+      },
+    };
+  }
 
-  const credential = new AzureNamedKeyCredential(
-    account,
-    key
-  );
+  try {
+    const account = process.env.STORAGE_ACCOUNT;
+    const key = process.env.STORAGE_KEY;
 
-  const techniquesClient = new TableClient(
-    `https://${account}.table.core.windows.net`,
-    "Techniques",
-    credential
-  );
+    if (!account || !key) {
+      context.error("Storage configuration is missing.");
 
-  const reviewsClient = new TableClient(
-    `https://${account}.table.core.windows.net`,
-    "StudentReviews",
-    credential
-  );
+      return {
+        status: 500,
+        jsonBody: {
+          error: "Server configuration error.",
+        },
+      };
+    }
 
-  const sashClient = new TableClient(
-    `https://${account}.table.core.windows.net`,
-    "SashLevels",
-    credential
-  );
+    const credential = new AzureNamedKeyCredential(
+      account,
+      key
+    );
 
-  const reviewedIds: string[] = [];
+    const baseUrl =
+      `https://${account}.table.core.windows.net`;
 
-  for await (const review of reviewsClient.listEntities()) {
+    const membersClient = new TableClient(
+      baseUrl,
+      "Members",
+      credential
+    );
 
-    const partitionKey = String(
-      (review as any).partitionKey ??
-      (review as any).PartitionKey
-    ).replace(/"/g, "");
+    const techniquesClient = new TableClient(
+      baseUrl,
+      "Techniques",
+      credential
+    );
 
-    const rowKey = String(
-      (review as any).rowKey ??
-      (review as any).RowKey
-    ).replace(/"/g, "");
+    const reviewsClient = new TableClient(
+      baseUrl,
+      "StudentReviews",
+      credential
+    );
 
-    if (
-      partitionKey ===
-      String(memberId).replace(/"/g, "")
+    const sashClient = new TableClient(
+      baseUrl,
+      "SashLevels",
+      credential
+    );
+
+    // Find the member using their verified Entra Object ID.
+    const matches: any[] = [];
+
+    for await (
+      const member of membersClient.listEntities()
     ) {
-      reviewedIds.push(rowKey);
-    }
-  }
-
-  let currentPoints = 0;
-
-  for await (const technique of techniquesClient.listEntities()) {
-
-    const techniqueId = String(
-      (technique as any).rowKey ??
-      (technique as any).RowKey
-    ).replace(/"/g, "");
-
-    if (reviewedIds.includes(techniqueId)) {
-
-      currentPoints += Number(
-        String(
-          (technique as any).Points ?? 0
-        ).replace(/"/g, "")
-      );
-    }
-  }
-
-  const sashLevels: any[] = [];
-
-  for await (const sash of sashClient.listEntities()) {
-
-    sashLevels.push({
-      sash: String(
-        (sash as any).rowKey ??
-        (sash as any).RowKey
-      ).replace(/"/g, ""),
-
-      minPoints: Number(
-        String(
-          (sash as any).MinPoints ?? 0
-        ).replace(/"/g, "")
-      )
-    });
-  }
-
-  sashLevels.sort(
-    (a, b) => a.minPoints - b.minPoints
-  );
-
-  let currentSash = "Grey";
-  let nextSash = "Black";
-  let pointsNeeded = 0;
-
-  for (let i = 0; i < sashLevels.length; i++) {
-
-    const sash = sashLevels[i];
-
-    if (currentPoints >= sash.minPoints) {
-
-      currentSash = sash.sash;
-
-      if (i < sashLevels.length - 1) {
-
-        nextSash =
-          sashLevels[i + 1].sash;
-
-        pointsNeeded =
-          sashLevels[i + 1].minPoints -
-          currentPoints;
+      if (
+        member.EntraObjectId === authenticatedMember.userId
+      ) {
+        matches.push(member);
       }
     }
-  }
 
-  return {
-    jsonBody: {
-      currentPoints,
-      currentSash,
-      nextSash,
-      pointsNeeded,
-    },
-  };
+    if (matches.length === 0) {
+      return {
+        status: 404,
+        jsonBody: {
+          error: "Member record not found.",
+        },
+      };
+    }
+
+    if (matches.length !== 1) {
+      context.error(
+        "Duplicate EntraObjectId mapping detected."
+      );
+
+      return {
+        status: 409,
+        jsonBody: {
+          error: "Member account configuration error.",
+        },
+      };
+    }
+
+    // Use the member ID from Azure Table Storage.
+    // Never trust a member ID supplied by the browser.
+    const memberId = String(
+      matches[0].rowKey
+    ).replace(/"/g, "");
+
+    const reviewedIds = new Set<string>();
+
+    // Find reviewed techniques belonging to this member.
+    for await (
+      const review of reviewsClient.listEntities()
+    ) {
+      const partitionKey = String(
+        review.partitionKey
+      ).replace(/"/g, "");
+
+      const rowKey = String(
+        review.rowKey
+      ).replace(/"/g, "");
+
+      if (partitionKey === memberId) {
+        reviewedIds.add(rowKey);
+      }
+    }
+
+    // Calculate current points.
+    let currentPoints = 0;
+
+    for await (
+      const technique of techniquesClient.listEntities()
+    ) {
+      const techniqueId = String(
+        technique.rowKey
+      ).replace(/"/g, "");
+
+      if (reviewedIds.has(techniqueId)) {
+        const points = Number(
+          String(
+            technique.Points ?? 0
+          ).replace(/"/g, "")
+        );
+
+        if (Number.isFinite(points)) {
+          currentPoints += points;
+        }
+      }
+    }
+
+    // Load sash levels.
+    const sashLevels: {
+      sash: string;
+      minPoints: number;
+    }[] = [];
+
+    for await (
+      const sash of sashClient.listEntities()
+    ) {
+      const minPoints = Number(
+        String(
+          sash.MinPoints ?? 0
+        ).replace(/"/g, "")
+      );
+
+      if (!Number.isFinite(minPoints)) {
+        continue;
+      }
+
+      sashLevels.push({
+        sash: String(
+          sash.rowKey
+        ).replace(/"/g, ""),
+        minPoints,
+      });
+    }
+
+    sashLevels.sort(
+      (a, b) => a.minPoints - b.minPoints
+    );
+
+    // Preserve existing sash calculations.
+    let currentSash = "Grey";
+    let nextSash = "Black";
+    let pointsNeeded = 0;
+
+    for (let i = 0; i < sashLevels.length; i++) {
+      const sash = sashLevels[i];
+
+      if (currentPoints >= sash.minPoints) {
+        currentSash = sash.sash;
+
+        if (i < sashLevels.length - 1) {
+          nextSash = sashLevels[i + 1].sash;
+
+          pointsNeeded =
+            sashLevels[i + 1].minPoints -
+            currentPoints;
+        } else {
+          nextSash = "Black";
+          pointsNeeded = 0;
+        }
+      }
+    }
+
+    return {
+      status: 200,
+      jsonBody: {
+        currentPoints,
+        currentSash,
+        nextSash,
+        pointsNeeded,
+      },
+    };
+
+  } catch (error) {
+    context.error(
+      "Failed to retrieve member progress:",
+      error
+    );
+
+    return {
+      status: 500,
+      jsonBody: {
+        error: "Unable to retrieve member progress.",
+      },
+    };
+  }
 }
 
 app.http("getMemberProgress", {
